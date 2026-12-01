@@ -75,6 +75,25 @@ def _register_fonts():
 _register_fonts()
 
 
+def _keep_with_next(flowable):
+    """Mark a flowable so ReportLab never leaves it at the bottom of a page
+    without the flowable that follows it."""
+    flowable.keepWithNext = True
+    return flowable
+
+
+class _WholeParagraph(Paragraph):
+    """A paragraph that moves to the next page whole instead of splitting."""
+
+    def split(self, availWidth, availHeight):
+        # Refusing to split makes ReportLab postpone the paragraph to the next
+        # page. If it has already been postponed and still doesn't fit, it is
+        # taller than a page, so let it split rather than fail the build.
+        if getattr(self, "_postponed", False):
+            return super().split(availWidth, availHeight)
+        return []
+
+
 class ResumeGenerator:
     """Generate beautiful, luxury PDF resumes from Markdown."""
 
@@ -160,6 +179,7 @@ class ResumeGenerator:
                 spaceAfter=2,
                 spaceBefore=0,
                 leading=12,
+                keepWithNext=True,
             ),
             "Heading2": ParagraphStyle(
                 "CustomHeading2",
@@ -170,6 +190,7 @@ class ResumeGenerator:
                 spaceAfter=2,
                 spaceBefore=8,
                 leading=14,
+                keepWithNext=True,
             ),
             "Normal": ParagraphStyle(
                 "CustomNormal",
@@ -210,6 +231,7 @@ class ResumeGenerator:
                 textColor=colors.HexColor(C["secondary"]),
                 spaceAfter=4,
                 leading=13,
+                keepWithNext=True,
             ),
             "Footer": ParagraphStyle(
                 "Footer",
@@ -327,15 +349,19 @@ class ResumeGenerator:
                 if section_name.lower() in self._VIDEO_SECTION_KEYS:
                     in_video_section = True
                 else:
-                    elements.append(Spacer(1, 0.06 * inch))
+                    # The spacer, title and rule each keep with what follows,
+                    # so a section header is never stranded at a page bottom.
+                    elements.append(_keep_with_next(Spacer(1, 0.06 * inch)))
                     elements.append(Paragraph(section_name, self.styles["Heading1"]))
                     elements.append(
-                        HRFlowable(
-                            width="100%",
-                            thickness=0.75,
-                            color=colors.HexColor(self.COLORS["rule"]),
-                            spaceAfter=6,
-                            spaceBefore=1,
+                        _keep_with_next(
+                            HRFlowable(
+                                width="100%",
+                                thickness=0.75,
+                                color=colors.HexColor(self.COLORS["rule"]),
+                                spaceAfter=6,
+                                spaceBefore=1,
+                            )
                         )
                     )
 
@@ -373,7 +399,7 @@ class ResumeGenerator:
             elif line.startswith("- ") or line.startswith("* "):
                 text = self._process_inline_markdown(line[2:].strip())
                 bullet = f'<font color="{self.COLORS["rule"]}">•</font>'
-                p = Paragraph(f"{bullet} {text}", self.styles["Bullet"])
+                p = _WholeParagraph(f"{bullet} {text}", self.styles["Bullet"])
                 (video_body if in_video_section else elements).append(p)
 
             # ── Pre-section header (subtitle / contact info) ──────────────
@@ -447,9 +473,11 @@ class ResumeGenerator:
             )
         )
 
+        # Every part keeps with the next, so the header stays on the same page
+        # as the first bullet (or paragraph) of the role.
         return [
-            Spacer(1, 0.04 * inch),
-            row,
+            _keep_with_next(Spacer(1, 0.04 * inch)),
+            _keep_with_next(row),
             Paragraph(company, self.styles["RoleCompany"]),
         ]
 
@@ -477,14 +505,16 @@ class ResumeGenerator:
         )
 
         return [
-            Spacer(1, 0.06 * inch),
+            _keep_with_next(Spacer(1, 0.06 * inch)),
             Paragraph("Introduction Video", self.styles["Heading1"]),
-            HRFlowable(
-                width="100%",
-                thickness=0.75,
-                color=colors.HexColor(C["rule"]),
-                spaceAfter=6,
-                spaceBefore=1,
+            _keep_with_next(
+                HRFlowable(
+                    width="100%",
+                    thickness=0.75,
+                    color=colors.HexColor(C["rule"]),
+                    spaceAfter=6,
+                    spaceBefore=1,
+                )
             ),
             card,
         ]
